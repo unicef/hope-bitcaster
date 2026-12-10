@@ -1,11 +1,12 @@
 import logging
 from concurrent.futures import Future
+from types import SimpleNamespace
 
 import pytest
 from factories import UserFactory
 from fakes import FutureRecordingClient, RecordingClient
 
-from hope_bitcaster.client import HopeBitcasterClient, get_hope_bitcaster_client
+from hope_bitcaster.client import HopeBitcasterClient, get_hope_bitcaster_client, get_user_identifier
 
 
 def test_get_client_disabled():
@@ -62,10 +63,44 @@ def test_register_user_sends_expected_payload(bitcaster_settings):
             "last_name": "Smith",
             "custom_fields": {},
             "active": True,
-            "addresses": [{"value": "u@example.com"}],
+            "addresses": [{"value": "u@example.com", "assign_to_preferred_channel": True}],
             "distribution_list": None,
         }
     ]
+
+
+@pytest.mark.django_db
+def test_register_user_can_disable_preferred_channel_assignment(bitcaster_settings):
+    bitcaster_settings.BITCASTER_ASSIGN_TO_PREFERRED_CHANNEL = False
+    user = UserFactory(email="u@example.com")
+
+    get_hope_bitcaster_client().register_user(user)
+
+    assert RecordingClient.last().registered[0]["addresses"] == [
+        {"value": "u@example.com", "assign_to_preferred_channel": False}
+    ]
+
+
+@pytest.mark.django_db
+def test_register_user_without_email_sends_no_addresses(bitcaster_settings):
+    user = UserFactory(email="")
+
+    get_hope_bitcaster_client().register_user(user)
+
+    assert RecordingClient.last().registered[0]["addresses"] == []
+
+
+def test_get_user_identifier_uses_username(settings):
+    user = SimpleNamespace(username="alice", email="alice@example.com")
+
+    assert get_user_identifier(user) == "alice"
+
+
+def test_get_user_identifier_falls_back_to_username_field(settings):
+    settings.USERNAME_FIELD = "email"
+    user = SimpleNamespace(email="alice@example.com")
+
+    assert get_user_identifier(user) == "alice@example.com"
 
 
 @pytest.mark.django_db

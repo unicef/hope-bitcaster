@@ -2,6 +2,8 @@ import factory
 from django.contrib.auth import get_user_model
 from django.db.models import signals
 
+from testapp.models import UserRole
+
 
 @factory.django.mute_signals(signals.post_save, signals.pre_delete)
 class UserFactory(factory.django.DjangoModelFactory):
@@ -21,3 +23,12 @@ class UserFactory(factory.django.DjangoModelFactory):
 class SuperUserFactory(UserFactory):
     is_staff = True
     is_superuser = True
+
+
+class UserRoleFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = UserRole
+        django_get_or_create = ("user", "name")
+
+    user = factory.SubFactory(UserFactory)
+    name = factory.Sequence(lambda n: "role%03d" % n)
