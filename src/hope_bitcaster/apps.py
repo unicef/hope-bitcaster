@@ -7,3 +7,5 @@ class AppConfig(BaseAppConfig):
 
     def ready(self) -> None:
         from . import handlers  # noqa: F401, PLC0415
+
+        handlers.connect_user_role_signals()

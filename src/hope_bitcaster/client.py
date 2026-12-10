@@ -15,6 +15,20 @@ logger = logging.getLogger(__name__)
 _domain_lock = threading.Lock()
 
 
+def get_user_identifier(user: Any) -> str:
+    """Return the value Bitcaster should use as the user's lookup key.
+
+    ``AbstractUser`` exposes ``username``; custom user models may only define
+    ``USERNAME_FIELD``.  Keeping the lookup in one helper makes registration
+    and unregistration consistent for every supported user model.
+    """
+    username = getattr(user, "username", None)
+    if username:
+        return str(username)
+    username_field = getattr(settings, "USERNAME_FIELD", "username")
+    return str(getattr(user, username_field, "") or "")
+
+
 class HopeBitcasterClient:
     _instance: "HopeBitcasterClient | None" = None
 
@@ -54,21 +68,25 @@ class HopeBitcasterClient:
 
     def register_user(self, user: "AbstractBaseUser") -> None:
         custom_fields, distribution_list = self._extract_user_metadata(user)
+        username = get_user_identifier(user)
+        email = getattr(user, "email", "") or ""
+        assign_to_preferred_channel = bool(getattr(settings, "BITCASTER_ASSIGN_TO_PREFERRED_CHANNEL", True))
+        addresses = [{"value": email, "assign_to_preferred_channel": assign_to_preferred_channel}] if email else []
         result = self._client.register_user(
             project=self._project,
             application=self._application,
-            username=user.username,
-            email=user.email,
+            username=username,
+            email=email,
             first_name=getattr(user, "first_name", "") or "",
             last_name=getattr(user, "last_name", "") or "",
             custom_fields=custom_fields,
-            active=user.is_active,
-            addresses=[{"value": user.email}],
+            active=bool(getattr(user, "is_active", True)),
+            addresses=addresses,
             distribution_list=distribution_list,
         )
         if isinstance(result, Future):
             result.add_done_callback(
-                lambda future: self._log_future_error(f"user registration for '{user.username}'", future)
+                lambda future: self._log_future_error(f"user registration for '{username}'", future)
             )
 
     def unregister_user(self, username: str) -> None:
