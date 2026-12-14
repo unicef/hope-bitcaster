@@ -36,4 +36,6 @@ def bitcaster_settings(settings):
     settings.BITCASTER_APPLICATION_SLUG = "app"
     settings.BITCASTER_CLIENT_CLASS = "fakes.RecordingClient"
     settings.BITCASTER_USER_ADAPTER = None
+    settings.BITCASTER_USER_ROLE_MODEL = None
+    settings.BITCASTER_ASSIGN_TO_PREFERRED_CHANNEL = True
     return settings

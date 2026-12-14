@@ -2,6 +2,8 @@ import pytest
 from factories import UserFactory
 from fakes import RecordingClient
 
+from hope_bitcaster._deletion import mark_user_deleting, unmark_user_deleting
+from hope_bitcaster.client import get_hope_bitcaster_client
 from hope_bitcaster.tasks import sync_user, sync_user_to_bitcaster, unregister_user_from_bitcaster
 
 
@@ -74,6 +76,28 @@ def test_sync_task_accepts_pk_as_str(bitcaster_settings):
 @pytest.mark.django_db
 def test_sync_user_is_no_op_for_invalid_pk(bitcaster_settings):
     sync_user("not-a-valid-pk")
+
+    assert RecordingClient.last().registered == []
+
+
+@pytest.mark.django_db
+def test_sync_user_is_no_op_while_user_is_being_deleted(bitcaster_settings):
+    user = UserFactory()
+    get_hope_bitcaster_client()
+    sdk = RecordingClient.last()
+    mark_user_deleting(user.pk)
+    try:
+        sync_user(user.pk)
+        sync_user(user)
+    finally:
+        unmark_user_deleting(user.pk)
+
+    assert sdk.registered == []
+
+
+@pytest.mark.django_db
+def test_sync_user_ignores_unhashable_pk(bitcaster_settings):
+    sync_user(["not-a-pk"])
 
     assert RecordingClient.last().registered == []
 

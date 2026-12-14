@@ -29,6 +29,8 @@ INSTALLED_APPS = [
 | `BITCASTER_APPLICATION_SLUG` | yes | Default application slug. |
 | `BITCASTER_CLIENT_CLASS` | no | SDK client import path. Defaults to `bitcaster_sdk.async_client.AsyncClient`. |
 | `BITCASTER_USER_ADAPTER` | no | Import path of a callable returning tenant metadata for a user (see below). |
+| `BITCASTER_USER_ROLE_MODEL` | no | `app_label.ModelName` of a role/tenancy model to sync automatically on save and delete. |
+| `BITCASTER_ASSIGN_TO_PREFERRED_CHANNEL` | no | Assign the registered email address to the project's preferred channel. Defaults to `True`. |
 
 When `BITCASTER_BAE`, `BITCASTER_PROJECT_SLUG` or `BITCASTER_APPLICATION_SLUG`
 is missing, the client logs a warning and notifications are disabled.
@@ -37,7 +39,18 @@ is missing, the client logs a warning and notifications are disabled.
 
 Saving a user model triggers `post_save`, which registers the user with
 Bitcaster; deleting one triggers `pre_delete`, which unregisters it. The
-registration is an upsert, so it is safe to call repeatedly.
+registration is an upsert, so it is safe to call repeatedly. Deleting a user
+also sends the signals for related rows and cascaded users; a role hook cannot
+re-register a user that is being removed.
+
+The user's email is registered as an address and, by default, assigned to the
+project's preferred channel so the user can actually receive notifications.
+Set `BITCASTER_ASSIGN_TO_PREFERRED_CHANNEL = False` when the project manages
+assignments separately. Users without an email are registered without an
+address.
+
+`QuerySet.delete()` sends the same signals, so bulk deletions are unregistered
+too. Only raw SQL updates bypass Django signals.
 
 For bulk/backfill synchronisation run:
 
@@ -71,10 +84,23 @@ failed adapter never breaks a user save. When no adapter is configured,
 ### Reacting to role / tenancy changes
 
 Tenant and role changes usually live on related models (for example `UserRole`)
-and do not touch the user row, so `User.post_save` does not fire. Connect the
-public helper to those models:
+and do not touch the user row, so `User.post_save` does not fire. The simplest
+setup is to tell `hope-bitcaster` which model to watch:
 
 ```python
+BITCASTER_USER_ROLE_MODEL = "myapp.UserRole"
+```
+
+`hope-bitcaster` connects `post_save` and `post_delete` and syncs the related
+user after the surrounding transaction commits. The model must expose the user
+through a `user` foreign key (or a `user_id` attribute). Cascade deletes and
+rolled-back transactions are ignored safely.
+
+To handle a model with a different shape, connect the public helper manually
+and defer the sync until commit:
+
+```python
+from django.db import transaction
 from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver
 
@@ -84,14 +110,12 @@ from myapp.models import UserRole
 
 @receiver([post_save, post_delete], sender=UserRole)
 def on_user_role_changed(sender, instance, **kwargs):
-    sync_user(instance.user_id)  # instance or pk, inline
-    # or, deferred via Celery:
-    # from hope_bitcaster.tasks import sync_user_to_bitcaster
-    # sync_user_to_bitcaster.delay(instance.user_id)
+    transaction.on_commit(lambda: sync_user(instance.user_id))
 ```
 
 `sync_user` accepts a user instance or a primary key and is a no-op when
-Bitcaster is disabled or the user no longer exists.
+Bitcaster is disabled, the user no longer exists, or the user is currently
+being deleted.
 
 ## Triggering events
 

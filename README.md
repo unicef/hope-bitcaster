@@ -17,9 +17,11 @@ the `bitcaster-sdk` package.
 ## Features
 
     - sync users to Bitcaster on `post_save` / `pre_delete`
+    - assign registered email addresses to the preferred channel
     - tenant metadata (custom fields / distribution lists) via an adapter
     - tenant-scoped event routing (per-call project / application override)
     - public `sync_user()` helper for role / tenancy change signals
+    - optional role/tenancy model auto-sync, safe during cascade deletion
     - Celery tasks and a `sync_bitcaster_users` management command
     - Django admin "Sync selected users" action
 
